@@ -1,0 +1,59 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool \
+            pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
+            cmake libffi-dev libssl-dev build-essential ccache
+
+      - name: Install Buildozer
+        run: |
+          pip install --upgrade pip
+          pip install "buildozer==1.5.0" "cython==0.29.33"
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          echo "=== version cython ==="
+          pip list 2>/dev/null | grep -i cython || true
+          echo "=== contexte avant jnius.c ==="
+          grep -n -B40 -m1 "jnius/jnius.c" build.log || true
+          echo "=== erreurs Cython ==="
+          grep -n -i -m8 -E "Error compiling Cython|cythonize|cython.*(error|failed)" build.log || true
+          echo "=== 60 dernieres lignes avant l'echec ==="
+          grep -n -B60 "Buildozer failed to execute" build.log | head -n 80 || true
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: videodl-apk
+          path: bin/*.apk
